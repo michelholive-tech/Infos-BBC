@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Brèves en direct</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            padding: 20px;
+            max-width: 700px;
+            margin: 0 auto;
+        }
+        h1 { font-size: 1.5rem; margin-bottom: 20px; }
+        .breve-card {
+            background: #fff;
+            border-left: 4px solid #0056b3;
+            border-radius: 6px;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        .breve-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            color: #666;
+            margin-bottom: 8px;
+        }
+        .badge {
+            background: #e1ecf4;
+            color: #0056b3;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.75rem;
+        }
+        .breve-titre { font-size: 1.1rem; font-weight: 700; margin: 0 0 8px 0; }
+        .breve-titre a { color: #111; text-decoration: none; }
+        .breve-titre a:hover { color: #0056b3; text-decoration: underline; }
+        .breve-contenu {
+            font-size: 0.95rem;
+            line-height: 1.4;
+            margin: 0;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .breve-lien {
+            display: inline-block;
+            margin-top: 10px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #0056b3;
+            text-decoration: none;
+        }
+        .breve-lien:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+    <h1>Dernières brèves</h1>
+    <div id="breves-container">Chargement des actualités...</div>
+
+    <script>
+        // Construction de l'URL en morceaux pour éviter toute altération
+        const DOMAINE = "docs.google" + ".com";
+        const CHEMIN = "/spreadsheets/d/e/";
+        const SHEET_ID = "2PACX-1vQvD9ntjRzotaHieVp3Nb5nQrJFJ6I1bAdciUrTKNeGN209oOrg7P5aa-JFAwVVJ480mgiJrTycN7e5";
+        const GOOGLE_SHEET_CSV_URL = "https://" + DOMAINE + CHEMIN + SHEET_ID + "/pub?output=csv";
+
+        function parseCSV(text) {
+            const rows = [];
+            let currentRow = [], currentVal = '', inQuotes = false;
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i], nextChar = text[i + 1];
+                if (inQuotes) {
+                    if (char === '"' && nextChar === '"') { currentVal += '"'; i++; }
+                    else if (char === '"') { inQuotes = false; }
+                    else { currentVal += char; }
+                } else {
+                    if (char === '"') { inQuotes = true; }
+                    else if (char === ',') { currentRow.push(currentVal.trim()); currentVal = ''; }
+                    else if (char === '\r' && nextChar === '\n') { currentRow.push(currentVal.trim()); rows.push(currentRow); currentRow = []; currentVal = ''; i++; }
+                    else if (char === '\n' || char === '\r') { currentRow.push(currentVal.trim()); rows.push(currentRow); currentRow = []; currentVal = ''; }
+                    else { currentVal += char; }
+                }
+            }
+            if (currentVal || currentRow.length > 0) { currentRow.push(currentVal.trim()); rows.push(currentRow); }
+            return rows;
+        }
+
+        function formaterDateFR(dateStr) {
+            if (!dateStr) return '';
+            const parties = dateStr.split('/');
+            if (parties.length === 3 && parties[0].length <= 2 && parseInt(parties[1]) > 12) {
+                return `${parties[1].padStart(2, '0')}/${parties[0].padStart(2, '0')}/${parties[2]}`;
+            }
+            return dateStr;
+        }
+
+        async function recupererCSV() {
+            const urlAvecCacheBuster = GOOGLE_SHEET_CSV_URL + '&t=' + Date.now();
+            try {
+                // 1. Tentative directe (fonctionne dans Chrome via localhost)
+                const response = await fetch(urlAvecCacheBuster);
+                if (!response.ok) throw new Error("Erreur directe (" + response.status + ")");
+                return await response.text();
+            } catch (e) {
+                // 2. Secours via proxy AllOrigins
+                const proxyBase = "https://" + "api.allorigins" + ".win/raw?url=";
+                const proxyResponse = await fetch(proxyBase + encodeURIComponent(urlAvecCacheBuster));
+                if (!proxyResponse.ok) throw new Error("Erreur proxy (" + proxyResponse.status + ")");
+                return await proxyResponse.text();
+            }
+        }
+
+        async function chargerBreves() {
+            const container = document.getElementById('breves-container');
+            try {
+                const csvText = await recupererCSV();
+                const rows = parseCSV(csvText);
+                
+                const dataRows = rows.slice(1).filter(r => r.length > 2 && r[2] !== '');
+                dataRows.reverse();
+
+                container.innerHTML = '';
+
+                dataRows.forEach(row => {
+                    const horodateur = row[0] || '';
+                    const categorie = row[1] || 'Info';
+                    const titre = row[2] || '';
+                    const contenu = row[3] || '';
+                    const lien = row[4] || '';
+
+                    const dateBrute = horodateur.split(' ')[0];
+                    const dateSeule = formaterDateFR(dateBrute);
+
+                    const card = document.createElement('div');
+                    card.className = 'breve-card';
+
+                    const titreHTML = lien 
+                        ? `<a href="${lien}" target="_blank" rel="noopener">${titre} ↗</a>`
+                        : titre;
+
+                    const contenuHTML = contenu ? `<p class="breve-contenu">${contenu}</p>` : '';
+                    const lienHTML = lien ? `<a href="${lien}" target="_blank" rel="noopener" class="breve-lien">En savoir plus →</a>` : '';
+
+                    card.innerHTML = `
+                        <div class="breve-header">
+                            <span class="badge">${categorie}</span>
+                            <span>${dateSeule}</span>
+                        </div>
+                        <h2 class="breve-titre">${titreHTML}</h2>
+                        ${contenuHTML}
+                        ${lienHTML}
+                    `;
+                    container.appendChild(card);
+                });
+
+            } catch (error) {
+                container.innerHTML = `<p style="color:red;">Erreur : ${error.message}</p>`;
+            }
+        }
+
+        chargerBreves();
+    </script>
+</body>
+</html>
